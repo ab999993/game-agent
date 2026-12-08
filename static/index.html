@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>游戏攻略智能体 · Game Agent</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎮</text></svg>">
+<style>
+  :root {
+    --bg1: #0d1117; --bg2: #161b22; --bg3: #1f2a3d;
+    --glass: rgba(255,255,255,.06); --border: rgba(255,255,255,.12);
+    --text: #e6edf3; --dim: #8b98a8;
+    --accent1: #2dd4bf; --accent2: #3b82f6;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: var(--text); overflow: hidden;
+    background: linear-gradient(160deg, var(--bg1), var(--bg2) 50%, var(--bg3)) fixed;
+  }
+  body::before { content:""; position:fixed; width:44vw; height:44vw; left:-10vw; top:-12vw; border-radius:50%;
+    background: radial-gradient(circle, rgba(45,212,191,.13), transparent 65%); filter: blur(70px); pointer-events:none; }
+  .app { position: relative; z-index: 1; height: 100vh; display: flex; flex-direction: column; }
+  header {
+    padding: 16px 22px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border); background: rgba(13,17,23,.5); backdrop-filter: blur(10px);
+  }
+  header h1 { font-size: 17px; }
+  header .sub { font-size: 12px; color: var(--dim); margin-top: 3px; }
+  .btn { background: var(--glass); border: 1px solid var(--border); color: var(--text);
+    padding: 8px 16px; border-radius: 10px; font-size: 13px; cursor: pointer; transition: .2s; }
+  .btn:hover { background: rgba(255,255,255,.14); }
+  .messages { flex: 1; overflow-y: auto; padding: 22px 18px 6px; }
+  .wrap { max-width: 800px; margin: 0 auto; }
+  .msg { display: flex; gap: 10px; margin-bottom: 18px; animation: up .3s ease both; }
+  @keyframes up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .msg.user { justify-content: flex-end; }
+  .avatar { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center;
+    justify-content: center; font-size: 16px; background: linear-gradient(135deg, var(--accent1), var(--accent2)); }
+  .col { max-width: calc(100% - 54px); min-width: 0; }
+  .bubble { padding: 12px 16px; border-radius: 14px; line-height: 1.7; font-size: 14.5px;
+    white-space: pre-wrap; word-break: break-word; }
+  .msg.ai .bubble { background: var(--glass); border: 1px solid var(--border); border-top-left-radius: 4px; }
+  .msg.user .bubble { background: linear-gradient(135deg, var(--accent2), #8b5cf6); border-bottom-right-radius: 4px; }
+  .msg.error .bubble { background: rgba(248,113,113,.15); border: 1px solid rgba(248,113,113,.4); }
+  .dots { display: inline-flex; gap: 5px; padding: 4px 2px; }
+  .dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); animation: b 1.2s infinite; }
+  .dots span:nth-child(2) { animation-delay: .15s; } .dots span:nth-child(3) { animation-delay: .3s; }
+  @keyframes b { 0%,60%,100% { opacity:.4; } 30% { opacity:1; transform: translateY(-5px); } }
+
+  /* 工具调用过程 */
+  .steps { margin-top: 10px; }
+  .steps summary { font-size: 13px; color: var(--dim); cursor: pointer; user-select: none; list-style: none;
+    display: flex; align-items: center; gap: 6px; }
+  .steps summary::-webkit-details-marker { display: none; }
+  .steps summary::before { content: "▸"; transition: transform .2s; font-size: 11px; }
+  .steps[open] summary::before { transform: rotate(90deg); }
+  .steps summary:hover { color: var(--text); }
+  .step { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,.3); border: 1px solid var(--border); }
+  .step-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+  .step-no { background: linear-gradient(135deg, var(--accent1), var(--accent2)); color: #04211d;
+    font-weight: 700; font-size: 11px; padding: 1px 8px; border-radius: 999px; }
+  .step-tool { font-weight: 600; color: var(--accent1); font-family: Consolas, monospace; }
+  .kv { margin-top: 6px; font-size: 12.5px; color: var(--dim); line-height: 1.6; word-break: break-all; }
+  .kv b { color: var(--text); font-weight: 600; }
+
+  .welcome { text-align: center; padding: 8vh 16px 16px; }
+  .welcome .hero { font-size: 44px; margin-bottom: 10px; }
+  .welcome h2 { font-size: 20px; margin-bottom: 8px; }
+  .welcome p { font-size: 13.5px; color: var(--dim); margin-bottom: 22px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  .chip { padding: 9px 15px; border-radius: 999px; font-size: 13px; cursor: pointer;
+    background: var(--glass); border: 1px solid var(--border); transition: .2s; color: var(--text); }
+  .chip:hover { border-color: var(--accent1); transform: translateY(-2px); }
+  .composer { padding: 12px 18px 8px; }
+  .composer-box { max-width: 800px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end;
+    background: var(--glass); border: 1px solid var(--border); border-radius: 16px; padding: 10px 10px 10px 16px;
+    backdrop-filter: blur(14px); }
+  .composer-box:focus-within { border-color: var(--accent1); }
+  textarea { flex: 1; background: transparent; border: none; outline: none; resize: none; color: var(--text);
+    font-size: 14.5px; line-height: 1.6; max-height: 120px; font-family: inherit; padding: 6px 0; }
+  textarea::placeholder { color: #5c6a7a; }
+  .send { width: 42px; height: 42px; border-radius: 13px; border: none; cursor: pointer; font-size: 16px;
+    background: linear-gradient(135deg, var(--accent1), var(--accent2)); color: #04211d; flex-shrink: 0; transition: .2s; }
+  .send:disabled { opacity: .4; cursor: not-allowed; }
+  .hidden { display: none !important; }
+  .disclaimer { text-align: center; font-size: 11.5px; color: #5c6a7a; padding: 6px 18px 12px; }
+  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>🎮 游戏攻略智能体</h1>
+      <div class="sub">手写 ReAct 循环 · 大模型自主调用工具（检索 / 计算 / 存档）</div>
+    </div>
+    <button class="btn" id="clearBtn">🗑 清空对话</button>
+  </header>
+
+  <div class="messages" id="messages">
+    <div class="wrap" id="wrap">
+      <div class="welcome" id="welcome">
+        <div class="hero">🕹️</div>
+        <h2>你好，我是游戏攻略智能体</h2>
+        <p>我可以自主决定调用工具：查攻略、算数值、保存笔记，回答下方会展示完整调用过程</p>
+        <div class="chips">
+          <button class="chip">帮我查原神活动并算出活动还剩几天再保存到文件</button>
+          <button class="chip">原神深渊 12 层推荐什么配队？</button>
+          <button class="chip">帮我算一下 368*0.75+120 等于多少</button>
+          <button class="chip">王者荣耀当前版本打野玩什么？</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="composer">
+    <div class="composer-box">
+      <textarea id="input" rows="1" placeholder="输入问题，例如：帮我查原神活动并算出活动还剩几天再保存到文件"></textarea>
+      <button class="send" id="sendBtn" title="发送">➤</button>
+    </div>
+  </div>
+  <div class="disclaimer">回答由 AI 基于内置攻略库生成，演示数据仅供学习</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const messages = $("messages"), wrap = $("wrap"), input = $("input");
+  const sendBtn = $("sendBtn"), welcome = $("welcome");
+  let busy = false;
+
+  function scrollBottom() { messages.scrollTop = messages.scrollHeight; }
+
+  function addUser(text) {
+    const row = document.createElement("div");
+    row.className = "msg user";
+    const b = document.createElement("div");
+    b.className = "bubble";
+    b.textContent = text;
+    row.appendChild(b);
+    wrap.appendChild(row);
+    scrollBottom();
+  }
+
+  function addAiLoading() {
+    const row = document.createElement("div");
+    row.className = "msg ai";
+    row.innerHTML = '<div class="avatar">🤖</div><div class="col"><div class="bubble">' +
+      '<div class="dots"><span></span><span></span><span></span></div></div></div>';
+    wrap.appendChild(row);
+    scrollBottom();
+    return { row, col: row.querySelector(".col") };
+  }
+
+  function renderSteps(col, steps) {
+    if (!steps || !steps.length) return;
+    const det = document.createElement("details");
+    det.className = "steps";
+    det.innerHTML = "<summary>🛠 工具调用过程（" + steps.length + " 次）</summary>";
+    steps.forEach((s) => {
+      const div = document.createElement("div");
+      div.className = "step";
+      div.innerHTML =
+        '<div class="step-head"><span class="step-no">第 ' + s.step + ' 步</span>' +
+        '<span class="step-tool"></span></div>' +
+        '<div class="kv"><b>入参：</b><span class="args"></span></div>' +
+        '<div class="kv"><b>出参：</b><span class="res"></span></div>';
+      div.querySelector(".step-tool").textContent = s.tool;
+      div.querySelector(".args").textContent = JSON.stringify(s.arguments);
+      div.querySelector(".res").textContent = s.result;
+      det.appendChild(div);
+    });
+    col.appendChild(det);
+  }
+
+  function addError(text) {
+    const row = document.createElement("div");
+    row.className = "msg ai error";
+    row.innerHTML = '<div class="avatar">⚠️</div><div class="col"><div class="bubble"></div></div>';
+    row.querySelector(".bubble").textContent = text;
+    wrap.appendChild(row);
+    scrollBottom();
+  }
+
+  async function send(question) {
+    const text = (question || input.value).trim();
+    if (!text || busy) return;
+    busy = true;
+    welcome.classList.add("hidden");
+    input.value = "";
+    autoGrow();
+    sendBtn.disabled = true;
+    addUser(text);
+    const ai = addAiLoading();
+    try {
+      const res = await fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: text }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "请求失败：HTTP " + res.status);
+      const bubble = ai.col.querySelector(".bubble");
+      bubble.textContent = data.answer || "（未收到回答）";
+      renderSteps(ai.col, data.steps);
+    } catch (e) {
+      ai.row.remove();
+      addError("出错了：" + e.message);
+    } finally {
+      busy = false;
+      sendBtn.disabled = false;
+      input.focus();
+      scrollBottom();
+    }
+  }
+
+  function autoGrow() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 120) + "px";
+  }
+  input.addEventListener("input", () => { autoGrow(); sendBtn.disabled = !input.value.trim(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault(); send();
+    }
+  });
+  sendBtn.addEventListener("click", () => send());
+  $("clearBtn").addEventListener("click", () => {
+    if (busy) return;
+    if (!window.confirm("确定清空对话记录吗？")) return;
+    wrap.querySelectorAll(".msg").forEach((el) => el.remove());
+    welcome.classList.remove("hidden");
+  });
+  welcome.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => send(c.textContent)));
+  sendBtn.disabled = true;
+})();
+</script>
+</body>
+</html>
